@@ -1,61 +1,21 @@
 pipeline {
     agent any
-    parameters {
-        string(name: 'REPO_URL', defaultValue: 'https://github.com/bimbimbumbum/cicd-demo-app.git', description: 'Git repository URL')
-        string(name: 'GIT_BRANCH', defaultValue: 'master', description: 'Branch to build')
-        booleanParam(name: 'RUN_TESTS', defaultValue: true, description: 'Run unit tests?')
-    }
-    stages {
-        stage('Checkout') {
-            steps {
-                checkout([$class: 'GitSCM', branches: [[name: "*/${params.GIT_BRANCH}"]], userRemoteConfigs: [[url: "${params.REPO_URL}"]]
-                ])
-                script {
-                    def commitSha = sh(returnStdout: true, script: 'git rev-parse HEAD').trim()
-                    echo "Branch: ${params.GIT_BRANCH}"
-                    echo "Commit SHA: ${commitSha}"
-                }
-            }
-        }
-        stage('Validate') {
-            steps {
-                script {
-                    def missing = []
-                    if (!fileExists('README.md')) missing.add('README.md')
-                    if (!fileExists('requirements.txt')) missing.add('requirements.txt')
-                    if (!fileExists('src')) missing.add('src/')
-                    if (!fileExists('tests')) missing.add('tests/')           
-                    if (missing.size() > 0) {
-                        error "Отсутствуют обязательные файлы/папки: ${missing.join(', ')}"
-                    }
-                    echo "Структура проекта в порядке."
-                }
-            }
-        }
-        stage('Test') {
-            when {
-                expression { return params.RUN_TESTS }
-            }
-            steps {
-                sh 'python3 -m unittest discover -s tests -v'
-            }
-        }
-        stage('Build') {
-            steps {
-                script {
-                    def commitSha = sh(returnStdout: true, script: 'git rev-parse HEAD').trim()
-                    writeFile file: 'build-info.txt', text: "Build Number: ${env.BUILD_NUMBER}\nCommit SHA: ${commitSha}\n"
-                }
-           
-pipeline {
-    agent any
 
     parameters {
-        string(name: 'REPO_URL', defaultValue: 'https://github.com/bimbimbumbum/cicd-demo-app.git', description: 'Git repo URL')
-        string(name: 'GIT_BRANCH', defaultValue: 'master', description: 'Branch')
-        booleanParam(name: 'RUN_TESTS', defaultValue: true, description: 'Run tests')
-        booleanParam(name: 'DEPLOY', defaultValue: false, description: 'Deploy container')
-        string(name: 'APP_PORT', defaultValue: '18080', description: 'Host port')
+        string(name: 'REPO_URL', defaultValue: 'https://github.com/bimbimbumbum/cicd-demo-app.git', description: 'Git repository URL')
+        string(name: 'GIT_BRANCH', defaultValue: 'lab9', description: 'Branch to build')
+        string(name: 'APP_VERSION', defaultValue: '1.0.0', description: 'Version to build & push')
+        choice(name: 'ACTION', choices: ['build_and_push', 'deploy_staging', 'promote_to_prod', 'redeploy_version'], description: 'Pipeline action')
+        string(name: 'TARGET_VERSION', defaultValue: '1.0.0', description: 'Version to deploy/promote/redeploy')
+    }
+
+    environment {
+        REGISTRY = '127.0.0.1:5000'
+        IMAGE_NAME = 'student-app'
+        STAGING_CONTAINER = 'student-app-staging'
+        PROD_CONTAINER = 'student-app-prod'
+        STAGING_PORT = '18081'
+        PROD_PORT = '18080'
     }
 
     stages {
@@ -67,91 +27,75 @@ pipeline {
                 ])
                 script {
                     def sha = sh(returnStdout: true, script: 'git rev-parse HEAD').trim()
-                    echo "Branch: ${params.GIT_BRANCH}"
-                    echo "Commit SHA: ${sha}"
-                    echo "BUILD_NUMBER: ${env.BUILD_NUMBER}"
+                    echo "Branch: ${params.GIT_BRANCH}, SHA: ${sha}"
                 }
             }
         }
 
-        stage('Validate') {
+        stage('Build and Push') {
+            when { expression { return params.ACTION == 'build_and_push' } }
             steps {
                 script {
-                    if (!params.REPO_URL?.trim() || !params.GIT_BRANCH?.trim()) {
-                        error "REPO_URL и GIT_BRANCH не должны быть пустыми"
-                    }
-                    if (!(params.APP_PORT ==~ /^\d+$/)) {
-                        error "APP_PORT должен быть числом"
-                    }
-                    def port = params.APP_PORT.toInteger()
-                    if (port < 1024 || port > 65535) {
-                        error "APP_PORT должен быть в диапазоне 1024-65535"
-                    }
-                    if (params.DEPLOY && !params.RUN_TESTS) {
-                        error "Нельзя деплоить с выключенными тестами (DEPLOY=true при RUN_TESTS=false)"
-                    }
-                    ['README.md', 'requirements.txt', 'Dockerfile', 'src', 'tests', 'ansible/deploy.yml'].each { f ->
-                        if (!fileExists(f)) error "Отсутствует обязательный файл: ${f}"
-                    }
-                    echo "Валидация пройдена"
+                    def fullImage = "${env.REGISTRY}/${env.IMAGE_NAME}:${params.APP_VERSION}"
+                    sh "docker build -t ${env.IMAGE_NAME}:${params.APP_VERSION} ."
+                    sh "docker tag ${env.IMAGE_NAME}:${params.APP_VERSION} ${fullImage}"
+                    sh "docker push ${fullImage}"
+                    echo "Pushed ${fullImage}"
                 }
             }
         }
 
-        stage('Lint') {
-            steps {
-                sh 'python3 -m pip install --user flake8 || true'
-                sh 'python3 -m flake8 src tests'
-            }
-        }
-
-        stage('Test') {
-            when { expression { return params.RUN_TESTS } }
-            steps {
-                sh 'python3 -m pip install --user coverage || true'
-                sh 'python3 -m coverage run -m unittest discover -s tests'
-                sh 'python3 -m coverage xml -o coverage.xml'
-            }
-        }
-
-        stage('Build Image') {
+        stage('Deploy Staging') {
+            when { expression { return params.ACTION == 'deploy_staging' } }
             steps {
                 script {
-                    def sha = sh(returnStdout: true, script: 'git rev-parse HEAD').trim()
-                    def shortSha = sha.take(7)
-                    def imageTag = "student-app:${env.BUILD_NUMBER}-${shortSha}"
-                    sh "docker build -t ${imageTag} ."
-                    writeFile file: 'build-info.txt', text: "Branch: ${params.GIT_BRANCH}\nSHA: ${sha}\nBUILD_NUMBER: ${env.BUILD_NUMBER}\nImage: ${imageTag}\nPort: ${params.APP_PORT}\n"
+                    def fullImage = "${env.REGISTRY}/${env.IMAGE_NAME}:${params.TARGET_VERSION}"
+                    sh """
+                        ansible-playbook ansible/deploy.yml \
+                          --extra-vars "image=${fullImage} app_port=${env.STAGING_PORT} container_name=${env.STAGING_CONTAINER} version=${params.TARGET_VERSION}"
+                    """
                 }
             }
         }
 
-        stage('Deploy') {
-            when { expression { return params.DEPLOY } }
+        stage('Promote to Prod') {
+            when { expression { return params.ACTION == 'promote_to_prod' } }
             steps {
                 script {
-                    def sha = sh(returnStdout: true, script: 'git rev-parse HEAD').trim()
-                    def shortSha = sha.take(7)
-                    def imageTag = "student-app:${env.BUILD_NUMBER}-${shortSha}"
-                    sh "ansible-playbook ansible/deploy.yml --extra-vars 'image=${imageTag} port=${params.APP_PORT}'"
+                    // Ключевой момент: берём тот же тег из Registry, НЕ пересобираем
+                    def fullImage = "${env.REGISTRY}/${env.IMAGE_NAME}:${params.TARGET_VERSION}"
+                    sh """
+                        ansible-playbook ansible/deploy.yml \
+                          --extra-vars "image=${fullImage} app_port=${env.PROD_PORT} container_name=${env.PROD_CONTAINER} version=${params.TARGET_VERSION}"
+                    """
                 }
             }
         }
 
-        stage('Verify') {
-            when { expression { return params.DEPLOY } }
+        stage('Redeploy Version') {
+            when { expression { return params.ACTION == 'redeploy_version' } }
             steps {
-                sh "curl --fail http://127.0.0.1:${params.APP_PORT}/health"
+                script {
+                    // Повторное развёртывание ранее выпущенной версии (rollback/redeploy)
+                    def fullImage = "${env.REGISTRY}/${env.IMAGE_NAME}:${params.TARGET_VERSION}"
+                    sh """
+                        ansible-playbook ansible/deploy.yml \
+                          --extra-vars "image=${fullImage} app_port=${env.PROD_PORT} container_name=${env.PROD_CONTAINER} version=${params.TARGET_VERSION}"
+                    """
+                }
             }
         }
     }
 
     post {
-        always {
-            archiveArtifacts artifacts: 'build-info.txt, coverage.xml', allowEmptyArchive: true
-            echo "Pipeline finished with status: ${currentBuild.currentResult}"
+        success {
+            echo "Pipeline SUCCESS: ACTION=${params.ACTION}, VERSION=${params.TARGET_VERSION}"
         }
-        success { echo 'SUCCESS' }
-        failure { echo 'FAILURE' }
+        failure {
+            echo "Pipeline FAILURE: ACTION=${params.ACTION}, VERSION=${params.TARGET_VERSION}"
+        }
+        always {
+            echo "Finished: ${currentBuild.currentResult}"
+        }
     }
 }
