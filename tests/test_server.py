@@ -1,4 +1,3 @@
-import json
 import os
 import sys
 import unittest
@@ -6,7 +5,7 @@ from unittest.mock import MagicMock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from server import Handler
+from server import Handler  # noqa: E402
 
 
 class TestHandler(unittest.TestCase):
