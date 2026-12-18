@@ -112,3 +112,31 @@ Freelance Software & Systems Developer | Technical Writer
 ## 📚 License
 
 This project is licensed under the MIT License – see the `LICENSE` file for details.
+
+## Запуск проекта (лабораторная работа CI/CD)
+
+### Unit-тесты
+```bash
+python3 -m unittest discover -s tests -v
+
+### Проверка кода (Lint)
+flake8 src tests
+
+###Сборка и запуск через Docker
+docker build -t student-app:local .
+docker run -d --name student-app -p 127.0.0.1:18080:8080 student-app:local
+
+###Локальный деплой через Ansible
+ansible-playbook ansible/deploy.yml --extra-vars "image=student-app:local port=18080"
+
+###Проверка сервиса
+
+После запуска сервис доступен по адресу:
+
+    GET http://127.0.0.1:18080/health — проверка состояния ({"status":"ok"})
+
+    GET http://127.0.0.1:18080/add?a=2&b=3 — сложение двух чисел (возвращает {"result": 5})
+
+Остановить и удалить учебный контейнер:
+
+docker rm -f student-app
