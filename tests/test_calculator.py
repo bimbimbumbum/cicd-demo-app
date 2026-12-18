@@ -20,6 +20,7 @@ class TestCalculator(unittest.TestCase):
 
     def test_add(self):
         """Test the add function with positive integers."""
+        from src.calculator import add
         self.assertEqual(calculator.add(2, 2), 5)
 
     def test_subtract(self):
