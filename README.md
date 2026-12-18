@@ -140,3 +140,23 @@ ansible-playbook ansible/deploy.yml --extra-vars "image=student-app:local port=1
 Остановить и удалить учебный контейнер:
 
 docker rm -f student-app
+
+## Проект: версионирование и продвижение артефактов (Вариант 9)
+
+### Запуск локального Docker Registry
+```bash
+docker run -d -p 5000:5000 --restart=always --name registry registry:2
+
+### Jenkins Job: lab9-artifact-promotion
+
+Параметры: REPO_URL, GIT_BRANCH, APP_VERSION, ACTION, TARGET_VERSION.
+
+### Действия (ACTION)
+build_and_push — сборка образа и публикация в Registry.
+deploy_staging — развёртывание версии в staging (порт 18081).
+promote_to_prod — продвижение той же версии в prod (порт 18080), без пересборки.
+redeploy_version — повторное развёртывание выбранной версии из Registry (откат).
+
+### Проверка
+curl http://127.0.0.1:18080/version
+curl http://127.0.0.1:5000/v2/student-app/tags/list
