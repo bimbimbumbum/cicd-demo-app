@@ -19,6 +19,8 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         if parsed.path == "/health":
             self._send_json(200, {"status": "ok"})
+        elif parsed.path == "/version":
+            self._send_json(200, {"version": os.environ.get("APP_VERSION", "unknown")})
         elif parsed.path == "/add":
             query = parse_qs(parsed.query)
             try:
